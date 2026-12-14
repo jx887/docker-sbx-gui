@@ -1,0 +1,16 @@
+# Build output
+.build/
+build/
+.swiftpm/
+*.xcodeproj/
+xcuserdata/
+DerivedData/
+
+# macOS
+.DS_Store
+
+# Local/agent config and secrets
+.env*
+.claude/
+CLAUDE.md
+AGENTS.md

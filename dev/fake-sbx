@@ -1,0 +1,112 @@
+#!/usr/bin/env python3
+"""Stand-in for the sbx CLI, for exercising the GUI without Docker Sandboxes installed.
+Point the app at it from the setup screen. State lives in /tmp/fake-sbx-state.json.
+The JSON shapes here are guesses, not sbx's real output."""
+import json, os, sys
+
+STATE = "/tmp/fake-sbx-state.json"
+args = [a for a in sys.argv[1:] if a != "--no-input"]
+
+def load():
+    if os.path.exists(STATE):
+        return json.load(open(STATE))
+    return {
+        "rules": [
+            {"rule_id": "r-1", "decision": "allow", "resource": "api.anthropic.com", "source": "local", "created_via": "default", "protocol": "tcp"},
+            {"rule_id": "r-2", "decision": "allow", "resource": "*.npmjs.org", "source": "local", "created_via": "default", "protocol": "tcp"},
+            {"rule_id": "r-3", "decision": "deny", "resource": "ads.example.com", "sandbox": "web-app", "source": "local", "created_via": "added", "protocol": "tcp,udp"},
+            {"rule_id": "r-4", "decision": "allow", "resource": "api.github.com", "method": "GET,HEAD", "path": "/repos/**", "source": "local", "created_via": "added", "protocol": "tcp"},
+            {"rule_id": "r-5", "decision": "deny", "resource": "*.internal.corp", "source": "org", "created_via": "provisioned", "protocol": "tcp,udp"},
+        ],
+        "settings": {"browser.enabled": True, "clipboard.textCopy": False, "telemetry.disabled": False,
+                      "secret.allowPlaintextHTTP": "none", "daemon.log.maxSizeMB": 50,
+                      "kit.allowedSources": ["docker.io/"], "proxy": "", "model.server.enabled": True},
+        "overrides": [],
+        "approvals": [{"id": "apr-7", "sandbox": "web-app", "summary": "Connect to pypi.org:443",
+                        "options": [{"id": "allow-once", "label": "Allow once"},
+                                    {"id": "allow-always", "label": "Always allow pypi.org for web-app"},
+                                    {"id": "deny", "label": "Deny"}]}],
+        "next": 6,
+    }
+
+DESCS = {"browser.enabled": "Lets sandboxed processes open URLs in the host browser",
+         "clipboard.textCopy": "Lets sandbox processes write text to the host clipboard",
+         "telemetry.disabled": "Persistently disables CLI and daemon telemetry",
+         "secret.allowPlaintextHTTP": "Allows credential injection over HTTP",
+         "daemon.log.maxSizeMB": "Size at which daemon.log rotates",
+         "kit.allowedSources": "Allowlist of remote kit sources",
+         "proxy": "Shared upstream proxy for sandbox and daemon traffic",
+         "model.server.enabled": "Runs the bundled model service"}
+TYPES = {bool: "bool", int: "int", str: "string", list: "json"}
+
+s = load()
+def save(): json.dump(s, open(STATE, "w"))
+def flag(name):
+    vals = [args[i + 1] for i, a in enumerate(args[:-1]) if a == name]
+    return vals
+def out(o): print(json.dumps(o, indent=2))
+
+cmd = args[:3]
+if args[:1] == ["version"]:
+    print("sbx version 0.0.0-fake (dev/fake-sbx)")
+elif args[:1] == ["ls"]:
+    out([{"name": "web-app", "status": "running", "agent": "claude"}, {"name": "scratch", "status": "stopped", "agent": "codex"}])
+elif args[:2] == ["policy", "ls"]:
+    out({"rules": s["rules"]})
+elif cmd in (["policy", "allow", "network"], ["policy", "deny", "network"]):
+    hosts = args[-1]
+    r = {"rule_id": f"r-{s['next']}", "decision": args[1], "resource": hosts, "source": "local", "created_via": "added",
+         "protocol": (flag("--protocol") or ["tcp" if args[1] == "allow" else "tcp,udp"])[0]}
+    if flag("--sandbox"): r["sandbox"] = flag("--sandbox")[0]
+    if flag("--method"): r["method"] = flag("--method")[0]
+    if flag("--path"): r["path"] = flag("--path")[0]
+    s["next"] += 1; s["rules"].append(r); save()
+    print(f"Added {args[1]} rule {r['rule_id']} for {hosts}")
+elif cmd == ["policy", "rm", "network"]:
+    rid = flag("--id")
+    before = len(s["rules"])
+    s["rules"] = [r for r in s["rules"] if not (rid and r["rule_id"] == rid[0])]
+    if len(s["rules"]) == before:
+        print("error: no matching rule", file=sys.stderr); sys.exit(1)
+    save(); print("Removed rule", rid[0])
+elif cmd == ["policy", "check", "network"]:
+    host = args[-1].split(":")[0]
+    denied = any(r["decision"] == "deny" and host.endswith(r["resource"].lstrip("*")) for r in s["rules"])
+    print(f"{host}: {'denied' if denied else 'allowed'}")
+elif args[:2] == ["policy", "init"]:
+    print("error: a network policy preset is already set; use 'sbx policy reset' to start over", file=sys.stderr); sys.exit(1)
+elif args[:2] == ["policy", "log"]:
+    out({"allowed": [{"host": "api.anthropic.com:443", "rule": "r-1", "proxy": "https", "count": 42, "sandbox": "web-app", "last_seen": "11:02:10"},
+                     {"host": "registry.npmjs.org:443", "rule": "r-2", "proxy": "https", "count": 17, "sandbox": "web-app", "last_seen": "11:01:55"}],
+         "blocked": [{"host": "pypi.org:443", "proxy": "https", "count": 3, "sandbox": "web-app", "last_seen": "11:03:01"},
+                     {"host": "telemetry.example.net:443", "proxy": "https", "count": 9, "sandbox": "scratch", "last_seen": "10:58:12"}]})
+elif args[:3] == ["policy", "approval", "ls"]:
+    out(s["approvals"])
+elif args[:3] == ["policy", "approval", "inspect"]:
+    a = next((a for a in s["approvals"] if a["id"] == args[3]), None)
+    if not a: print("error: not found", file=sys.stderr); sys.exit(1)
+    out(a)
+elif args[:3] == ["policy", "approval", "respond"]:
+    s["approvals"] = [a for a in s["approvals"] if a["id"] != args[3]]; save()
+    print(f"Responded {flag('--option')[0]}")
+elif args[:2] == ["policy", "reset"]:
+    os.remove(STATE); print("Policies reset")
+elif args[:2] == ["policy", "refresh"]:
+    print("Policy refreshed")
+elif args[:2] == ["settings", "ls"]:
+    out([{"key": k, "value": v, "type": TYPES[type(v)], "source": "override" if k in s["overrides"] else "default",
+          "description": DESCS.get(k, ""), "restart": k == "model.server.enabled"} for k, v in sorted(s["settings"].items())])
+elif args[:2] == ["settings", "set"]:
+    rest = [a for a in args[2:] if a != "--"]
+    k, v = rest[0], rest[1]
+    old = s["settings"][k]
+    s["settings"][k] = (v == "true") if isinstance(old, bool) else int(v) if isinstance(old, int) else json.loads(v) if isinstance(old, list) else v
+    if k not in s["overrides"]: s["overrides"].append(k)
+    save(); print(f"Set {k}" + ("\nRun 'sbx daemon restart' to apply." if k == "model.server.enabled" else ""))
+elif args[:2] == ["settings", "unset"]:
+    if args[2] in s["overrides"]: s["overrides"].remove(args[2])
+    save(); print(f"Unset {args[2]}")
+elif args[:2] == ["daemon", "restart"]:
+    print("Daemon restarted")
+else:
+    print(f"fake-sbx: unhandled {args}", file=sys.stderr); sys.exit(2)
