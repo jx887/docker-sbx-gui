@@ -6,6 +6,23 @@ The app only runs `sbx` commands and never edits config files directly, so the C
 validation, admin (organization) constraints and precedence rules still apply.
 Every command it runs is listed on the **Command Log** page.
 
+![Network Rules: the built-in Balanced policy, one row per host](docs/screenshots/network.png)
+
+<table>
+  <tr>
+    <td><img src="docs/screenshots/approvals.png" alt="Approvals page with a pending request and response options"></td>
+    <td><img src="docs/screenshots/activity.png" alt="Activity page showing allowed and blocked requests"></td>
+  </tr>
+  <tr>
+    <td align="center"><b>Approvals</b>: answer pending access requests</td>
+    <td align="center"><b>Activity</b>: right-click a blocked host to allow it</td>
+  </tr>
+</table>
+
+![Settings page with typed editors for every sbx setting](docs/screenshots/settings.png)
+
+<sub>Network Rules and Settings are from sbx v0.56.0. Approvals and Activity use demo data from <code>dev/fake-sbx</code>.</sub>
+
 | Page | What it does | Underlying commands |
 |---|---|---|
 | Network Rules | List, add and remove allow/deny rules (global or per sandbox, TCP/UDP, HTTP method/path/query restrictions). Check whether a host is allowed. Set the initial preset or reset all policies. | `sbx policy ls/allow/deny/rm/check/init/reset/refresh` |
